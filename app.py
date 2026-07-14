@@ -164,6 +164,23 @@ st.markdown(
             border-radius: 8px;
         }
 
+        [data-testid="stFileUploader"] section *,
+        [data-testid="stFileUploader"] small {
+            color: var(--ink) !important;
+        }
+
+        [data-testid="stFileUploader"] button {
+            background: #ffffff !important;
+            border: 1px solid var(--accent) !important;
+            color: var(--accent-dark) !important;
+            border-radius: 8px !important;
+            font-weight: 800 !important;
+        }
+
+        [data-testid="stFileUploader"] button * {
+            color: var(--accent-dark) !important;
+        }
+
         div.stButton > button,
         div.stDownloadButton > button {
             border-radius: 8px;
