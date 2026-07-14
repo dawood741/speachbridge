@@ -4,8 +4,11 @@ os.environ.setdefault("STREAMLIT_SERVER_ENABLE_CORS", "false")
 os.environ.setdefault("STREAMLIT_SERVER_ENABLE_XSRF_PROTECTION", "false")
 os.environ.setdefault("STREAMLIT_SERVER_HEADLESS", "true")
 
+import contextlib
 import html
+import io
 import tempfile
+import wave
 import streamlit as st
 from groq import Groq
 from dotenv import load_dotenv
@@ -22,19 +25,21 @@ st.markdown(
     <style>
         :root {
             --surface: #ffffff;
-            --surface-soft: #f6f7fb;
-            --ink: #18202f;
-            --muted: #647084;
-            --line: #dde3ee;
-            --accent: #0f766e;
-            --accent-dark: #115e59;
-            --warm: #f59e0b;
+            --surface-soft: #f3f6fb;
+            --ink: #111827;
+            --muted: #4b5563;
+            --line: #cbd5e1;
+            --accent: #2563eb;
+            --accent-dark: #1d4ed8;
+            --accent-soft: #eff6ff;
         }
 
         .stApp {
-            background:
-                radial-gradient(circle at 15% 0%, rgba(15, 118, 110, 0.12), transparent 28rem),
-                linear-gradient(180deg, #f8fafc 0%, #eef3f8 100%);
+            background: #f3f6fb;
+            color: var(--ink);
+        }
+
+        .stApp, .stApp p, .stApp label, .stApp span, .stApp div {
             color: var(--ink);
         }
 
@@ -55,8 +60,11 @@ st.markdown(
             align-items: flex-end;
             justify-content: space-between;
             gap: 1.5rem;
-            padding: 1.25rem 0 1rem;
-            border-bottom: 1px solid rgba(100, 112, 132, 0.22);
+            padding: 1.25rem;
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            background: var(--surface);
+            box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
             margin-bottom: 1.25rem;
         }
 
@@ -70,7 +78,7 @@ st.markdown(
 
         .eyebrow {
             margin: 0;
-            color: var(--accent-dark);
+            color: var(--accent);
             font-weight: 800;
             text-transform: uppercase;
             letter-spacing: 0.12em;
@@ -79,8 +87,8 @@ st.markdown(
 
         .header-badge {
             flex: 0 0 auto;
-            border: 1px solid rgba(15, 118, 110, 0.22);
-            background: rgba(255, 255, 255, 0.76);
+            border: 1px solid #bfdbfe;
+            background: var(--accent-soft);
             color: var(--accent-dark);
             padding: 0.55rem 0.8rem;
             border-radius: 999px;
@@ -105,6 +113,9 @@ st.markdown(
         [data-testid="stTabs"] [role="tablist"] {
             gap: 0.4rem;
             border-bottom: 1px solid var(--line);
+            background: var(--surface);
+            border-radius: 8px 8px 0 0;
+            padding: 0.35rem 0.35rem 0;
         }
 
         [data-testid="stTabs"] [role="tab"] {
@@ -116,24 +127,57 @@ st.markdown(
 
         [data-testid="stTabs"] [aria-selected="true"] {
             color: var(--accent-dark);
-            background: rgba(15, 118, 110, 0.08);
+            background: var(--accent-soft);
         }
 
         [data-testid="stFileUploader"],
         [data-testid="stTextArea"] textarea,
-        [data-testid="stSelectbox"],
-        [data-testid="stRadio"] {
+        [data-testid="stSelectbox"] > div,
+        [data-testid="stRadio"],
+        [data-testid="stMetric"] {
+            border-radius: 8px;
+            background: var(--surface);
+            border: 1px solid var(--line);
+        }
+
+        [data-testid="stFileUploader"],
+        [data-testid="stRadio"],
+        [data-testid="stMetric"] {
+            padding: 0.75rem;
+        }
+
+        [data-testid="stTextArea"] textarea,
+        [data-testid="stTextInput"] input {
+            color: var(--ink);
+            background: var(--surface);
+            border: 1px solid var(--line);
+        }
+
+        [data-testid="stMetric"] label,
+        [data-testid="stMetric"] [data-testid="stMetricValue"] {
+            color: var(--ink);
+        }
+
+        [data-testid="stFileUploader"] section {
+            background: #f8fafc;
+            border: 1px dashed #94a3b8;
             border-radius: 8px;
         }
 
         div.stButton > button,
         div.stDownloadButton > button {
             border-radius: 8px;
-            border: 1px solid rgba(15, 118, 110, 0.28);
+            border: 1px solid var(--accent-dark);
             background: var(--accent);
             color: white;
             font-weight: 800;
             min-height: 2.75rem;
+            width: 100%;
+        }
+
+        div.stButton > button *,
+        div.stDownloadButton > button * {
+            color: white !important;
         }
 
         div.stButton > button:hover,
@@ -150,24 +194,24 @@ st.markdown(
         }
 
         .result-box {
-            border: 1px solid rgba(15, 118, 110, 0.18);
-            background: rgba(255, 255, 255, 0.78);
+            border: 1px solid var(--line);
+            background: var(--surface);
             border-radius: 8px;
-            padding: 1rem 1.1rem;
+            padding: 1.1rem 1.2rem;
             margin-top: 1rem;
-            box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+            box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
         }
 
         .result-label {
             margin: 0 0 0.5rem;
-            color: var(--accent-dark);
+            color: var(--accent-dark) !important;
             font-weight: 800;
             font-size: 0.95rem;
         }
 
         .result-text {
             margin: 0;
-            color: var(--ink);
+            color: var(--ink) !important;
             line-height: 1.55;
             white-space: pre-wrap;
         }
@@ -196,7 +240,7 @@ st.markdown(
 load_dotenv()
 
 # Get API key from environment variables
-groq_api_key = os.getenv("GROQ_API_KEY")
+groq_api_key = (os.getenv("GROQ_API_KEY") or "").strip()
 
 # Check if API key is available
 if not groq_api_key:
@@ -269,6 +313,70 @@ def render_result(title, text):
         """,
         unsafe_allow_html=True
     )
+
+def format_file_size(size_bytes):
+    if size_bytes is None:
+        return "Unknown"
+
+    size = float(size_bytes)
+    for unit in ["B", "KB", "MB", "GB"]:
+        if size < 1024 or unit == "GB":
+            return f"{size:.1f} {unit}" if unit != "B" else f"{int(size)} {unit}"
+        size /= 1024
+
+def get_audio_duration(audio_file):
+    try:
+        with contextlib.closing(wave.open(io.BytesIO(audio_file.getvalue()), "rb")) as wav_file:
+            frames = wav_file.getnframes()
+            rate = wav_file.getframerate()
+            if rate:
+                return frames / float(rate)
+    except Exception:
+        return None
+
+    return None
+
+def render_audio_details(audio_file):
+    file_name = getattr(audio_file, "name", "Recorded audio")
+    file_type = getattr(audio_file, "type", None) or "audio"
+    file_size = getattr(audio_file, "size", None)
+    if file_size is None:
+        file_size = len(audio_file.getvalue())
+
+    duration = get_audio_duration(audio_file)
+    duration_text = f"{duration:.1f}s" if duration is not None else "Unavailable"
+
+    cols = st.columns(4)
+    cols[0].metric("File", file_name)
+    cols[1].metric("Type", file_type)
+    cols[2].metric("Size", format_file_size(file_size))
+    cols[3].metric("Duration", duration_text)
+
+def summarize_text(text):
+    if not text or not text.strip():
+        st.error("No transcript available to summarize.")
+        return ""
+
+    try:
+        response = client.chat.completions.create(
+            model=os.getenv("SUMMARY_MODEL", "llama-3.3-70b-versatile"),
+            messages=[
+                {
+                    "role": "system",
+                    "content": "Summarize transcripts into concise, useful bullet points. Preserve important names, decisions, tasks, and numbers."
+                },
+                {
+                    "role": "user",
+                    "content": f"Summarize this transcript into 4-7 bullet points:\n\n{text.strip()}"
+                }
+            ],
+            temperature=0.2,
+            max_tokens=450
+        )
+        return response.choices[0].message.content.strip()
+    except Exception as e:
+        st.error(f"Summary error: {str(e)}")
+        return ""
 
 def transcribe_audio(audio_file, source_language="auto"):
     """Transcribe an audio file using Groq's Whisper model"""
@@ -440,6 +548,9 @@ with tab1:
     # Initialize session state
     if 'full_transcript' not in st.session_state:
         st.session_state.full_transcript = ""
+
+    if 'transcript_summary' not in st.session_state:
+        st.session_state.transcript_summary = ""
         
     if 'mode' not in st.session_state:
         st.session_state.mode = "transcribe"
@@ -516,6 +627,10 @@ with tab1:
                 st.audio(audio_data)
         else:
             st.warning("Audio recording is not supported by this Streamlit version. Please upload an audio file instead.")
+
+    if audio_data is not None:
+        st.markdown('<p class="section-title">Audio details</p>', unsafe_allow_html=True)
+        render_audio_details(audio_data)
     
     # Process button
     process_btn = st.button("Process Audio", disabled=audio_data is None)
@@ -533,6 +648,8 @@ with tab1:
                     source_language=st.session_state.source_language,
                     target_language=st.session_state.target_language
                 )
+            st.session_state.transcript_summary = ""
+
     if st.session_state.full_transcript:
         with transcription_placeholder.container():
             if st.session_state.mode == "translate":
@@ -544,7 +661,7 @@ with tab1:
 
             render_result(result_title, st.session_state.full_transcript)
 
-            col1, col2 = st.columns(2)
+            col1, col2, col3 = st.columns(3)
             output_type = "translation" if st.session_state.mode == "translate" else "transcript"
             col1.download_button(
                 label=f"Download {output_type}",
@@ -553,9 +670,22 @@ with tab1:
                 mime="text/plain"
             )
 
-            if col2.button("Convert to speech"):
+            if col2.button("Summarize"):
+                with st.spinner("Summarizing transcript..."):
+                    st.session_state.transcript_summary = summarize_text(st.session_state.full_transcript)
+
+            if col3.button("Convert to speech"):
                 st.session_state.tts_input_text = st.session_state.full_transcript
                 rerun_app()
+
+            if st.session_state.transcript_summary:
+                render_result("Summary", st.session_state.transcript_summary)
+                st.download_button(
+                    label="Download summary",
+                    data=st.session_state.transcript_summary,
+                    file_name="summary.txt",
+                    mime="text/plain"
+                )
 
 # Text to Speech tab
 with tab2:
@@ -625,7 +755,8 @@ with st.expander("Instructions"):
     4. Choose to upload an audio file or record directly with your microphone
     5. For recording, click the microphone button, speak, and click it again to stop
     6. Click 'Process Audio' to transcribe or translate the audio
-    7. The results will be displayed with options to download or convert to speech
+    7. Review the audio details before processing
+    8. Use the result actions to download, summarize, or convert the text to speech
     
     ### Text to Speech Tab:
     1. Enter or paste text in the text area
