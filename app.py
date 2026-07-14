@@ -4,14 +4,194 @@ os.environ.setdefault("STREAMLIT_SERVER_ENABLE_CORS", "false")
 os.environ.setdefault("STREAMLIT_SERVER_ENABLE_XSRF_PROTECTION", "false")
 os.environ.setdefault("STREAMLIT_SERVER_HEADLESS", "true")
 
-import time
+import html
 import tempfile
-import threading
 import streamlit as st
-import wave
 from groq import Groq
 from dotenv import load_dotenv
 from deep_translator import GoogleTranslator
+
+st.set_page_config(
+    page_title="SpeechBridge",
+    page_icon="🎤",
+    layout="wide"
+)
+
+st.markdown(
+    """
+    <style>
+        :root {
+            --surface: #ffffff;
+            --surface-soft: #f6f7fb;
+            --ink: #18202f;
+            --muted: #647084;
+            --line: #dde3ee;
+            --accent: #0f766e;
+            --accent-dark: #115e59;
+            --warm: #f59e0b;
+        }
+
+        .stApp {
+            background:
+                radial-gradient(circle at 15% 0%, rgba(15, 118, 110, 0.12), transparent 28rem),
+                linear-gradient(180deg, #f8fafc 0%, #eef3f8 100%);
+            color: var(--ink);
+        }
+
+        [data-testid="stHeader"],
+        [data-testid="stToolbar"],
+        footer {
+            visibility: hidden;
+        }
+
+        .block-container {
+            max-width: 1180px;
+            padding-top: 2rem;
+            padding-bottom: 3rem;
+        }
+
+        .app-header {
+            display: flex;
+            align-items: flex-end;
+            justify-content: space-between;
+            gap: 1.5rem;
+            padding: 1.25rem 0 1rem;
+            border-bottom: 1px solid rgba(100, 112, 132, 0.22);
+            margin-bottom: 1.25rem;
+        }
+
+        .app-header h1 {
+            margin: 0.1rem 0 0;
+            font-size: clamp(2rem, 4vw, 3.2rem);
+            line-height: 1.02;
+            letter-spacing: 0;
+            color: var(--ink);
+        }
+
+        .eyebrow {
+            margin: 0;
+            color: var(--accent-dark);
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.12em;
+            font-size: 0.78rem;
+        }
+
+        .header-badge {
+            flex: 0 0 auto;
+            border: 1px solid rgba(15, 118, 110, 0.22);
+            background: rgba(255, 255, 255, 0.76);
+            color: var(--accent-dark);
+            padding: 0.55rem 0.8rem;
+            border-radius: 999px;
+            font-weight: 700;
+            font-size: 0.9rem;
+            margin-bottom: 0.25rem;
+        }
+
+        .section-title {
+            margin: 0.5rem 0 0.25rem;
+            font-size: 1.35rem;
+            font-weight: 800;
+            color: var(--ink);
+        }
+
+        .section-copy {
+            margin: 0 0 1rem;
+            color: var(--muted);
+            font-size: 1rem;
+        }
+
+        [data-testid="stTabs"] [role="tablist"] {
+            gap: 0.4rem;
+            border-bottom: 1px solid var(--line);
+        }
+
+        [data-testid="stTabs"] [role="tab"] {
+            border-radius: 8px 8px 0 0;
+            padding: 0.65rem 1rem;
+            color: var(--muted);
+            font-weight: 700;
+        }
+
+        [data-testid="stTabs"] [aria-selected="true"] {
+            color: var(--accent-dark);
+            background: rgba(15, 118, 110, 0.08);
+        }
+
+        [data-testid="stFileUploader"],
+        [data-testid="stTextArea"] textarea,
+        [data-testid="stSelectbox"],
+        [data-testid="stRadio"] {
+            border-radius: 8px;
+        }
+
+        div.stButton > button,
+        div.stDownloadButton > button {
+            border-radius: 8px;
+            border: 1px solid rgba(15, 118, 110, 0.28);
+            background: var(--accent);
+            color: white;
+            font-weight: 800;
+            min-height: 2.75rem;
+        }
+
+        div.stButton > button:hover,
+        div.stDownloadButton > button:hover {
+            border-color: var(--accent-dark);
+            background: var(--accent-dark);
+            color: white;
+        }
+
+        div.stButton > button:disabled {
+            background: #cbd5e1;
+            color: #64748b;
+            border-color: #cbd5e1;
+        }
+
+        .result-box {
+            border: 1px solid rgba(15, 118, 110, 0.18);
+            background: rgba(255, 255, 255, 0.78);
+            border-radius: 8px;
+            padding: 1rem 1.1rem;
+            margin-top: 1rem;
+            box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+        }
+
+        .result-label {
+            margin: 0 0 0.5rem;
+            color: var(--accent-dark);
+            font-weight: 800;
+            font-size: 0.95rem;
+        }
+
+        .result-text {
+            margin: 0;
+            color: var(--ink);
+            line-height: 1.55;
+            white-space: pre-wrap;
+        }
+
+        .hint {
+            color: var(--muted);
+            font-size: 0.92rem;
+            margin-top: 0.25rem;
+        }
+
+        @media (max-width: 700px) {
+            .app-header {
+                align-items: flex-start;
+                flex-direction: column;
+            }
+
+            .header-badge {
+                margin-bottom: 0;
+            }
+        }
+    </style>
+    """,
+    unsafe_allow_html=True
+)
 
 load_dotenv()
 
@@ -76,6 +256,19 @@ def rerun_app():
         st.rerun()
     else:
         st.experimental_rerun()
+
+def render_result(title, text):
+    safe_title = html.escape(title)
+    safe_text = html.escape(text or "")
+    st.markdown(
+        f"""
+        <div class="result-box">
+            <p class="result-label">{safe_title}</p>
+            <p class="result-text">{safe_text}</p>
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
 
 def transcribe_audio(audio_file, source_language="auto"):
     """Transcribe an audio file using Groq's Whisper model"""
@@ -222,19 +415,27 @@ def text_to_speech(text, voice="troy"):
         st.error(f"Text-to-speech error: {str(e)}")
         return None
 
-# Set up Streamlit UI
-st.set_page_config(
-    page_title="Speech Processing App",
-    page_icon="🎤",
-    layout="wide"
+st.markdown(
+    """
+    <div class="app-header">
+        <div>
+            <p class="eyebrow">SpeechBridge</p>
+            <h1>Transcribe, translate, and speak with one focused workspace.</h1>
+        </div>
+        <div class="header-badge">Groq powered</div>
+    </div>
+    """,
+    unsafe_allow_html=True
 )
 
-# Create tabs for different functionalities
-tab1, tab2 = st.tabs(["Speech Recognition & Translation", "Text to Speech"])
+tab1, tab2 = st.tabs(["Transcribe & Translate", "Text to Speech"])
 
 with tab1:
-    st.title("Speech Transcription & Translation")
-    st.write("Record or upload your speech for transcription or translation between languages")
+    st.markdown('<p class="section-title">Speech input</p>', unsafe_allow_html=True)
+    st.markdown(
+        '<p class="section-copy">Upload a file or record directly, then choose whether to keep the transcript or translate it.</p>',
+        unsafe_allow_html=True
+    )
     
     # Initialize session state
     if 'full_transcript' not in st.session_state:
@@ -264,7 +465,8 @@ with tab1:
                 "Select Mode:",
                 ["Transcribe (Speech to Text)", "Translate"],
                 index=0,
-                key="mode_radio"
+                key="mode_radio",
+                horizontal=True
             )
             st.session_state.mode = "transcribe" if mode == "Transcribe (Speech to Text)" else "translate"
             
@@ -292,8 +494,12 @@ with tab1:
                 st.empty()  # Placeholder when not in translation mode
     
     # Audio input methods
-    st.write("### Upload or Record Audio")
-    audio_source = st.radio("Choose audio source:", ["Upload audio file", "Record from microphone"])
+    st.markdown('<p class="section-title">Audio source</p>', unsafe_allow_html=True)
+    audio_source = st.radio(
+        "Choose audio source:",
+        ["Upload audio file", "Record from microphone"],
+        horizontal=True
+    )
     
     audio_data = None
     
@@ -327,39 +533,37 @@ with tab1:
                     source_language=st.session_state.source_language,
                     target_language=st.session_state.target_language
                 )
-            
-            # Display the result
-            with transcription_placeholder.container():
-                if st.session_state.mode == "translate":
-                    source_lang = next((name for name, code in LANGUAGE_OPTIONS.items() if code == st.session_state.source_language), "detected language")
-                    target_lang = next((name for name, code in LANGUAGE_OPTIONS.items() if code == st.session_state.target_language), "target language")
-                    st.write(f"### Complete Translation ({source_lang} → {target_lang}):")
-                else:
-                    st.write(f"### Complete Transcription:")
-                    
-                st.success(st.session_state.full_transcript)
-                
-                # Add buttons for additional actions
-                col1, col2 = st.columns(2)
-                
-                # Download button
-                output_type = "translation" if st.session_state.mode == "translate" else "transcript"
-                col1.download_button(
-                    label=f"Download {output_type}",
-                    data=st.session_state.full_transcript,
-                    file_name=f"{output_type}.txt",
-                    mime="text/plain"
-                )
-                
-                # Button to send text to TTS tab
-                if col2.button("Convert to speech"):
-                    st.session_state.tts_input_text = st.session_state.full_transcript
-                    rerun_app()
+    if st.session_state.full_transcript:
+        with transcription_placeholder.container():
+            if st.session_state.mode == "translate":
+                source_lang = next((name for name, code in LANGUAGE_OPTIONS.items() if code == st.session_state.source_language), "detected language")
+                target_lang = next((name for name, code in LANGUAGE_OPTIONS.items() if code == st.session_state.target_language), "target language")
+                result_title = f"Complete Translation ({source_lang} -> {target_lang})"
+            else:
+                result_title = "Complete Transcription"
+
+            render_result(result_title, st.session_state.full_transcript)
+
+            col1, col2 = st.columns(2)
+            output_type = "translation" if st.session_state.mode == "translate" else "transcript"
+            col1.download_button(
+                label=f"Download {output_type}",
+                data=st.session_state.full_transcript,
+                file_name=f"{output_type}.txt",
+                mime="text/plain"
+            )
+
+            if col2.button("Convert to speech"):
+                st.session_state.tts_input_text = st.session_state.full_transcript
+                rerun_app()
 
 # Text to Speech tab
 with tab2:
-    st.title("Text to Speech")
-    st.write("Convert text to natural-sounding speech using Groq's TTS API")
+    st.markdown('<p class="section-title">Voice output</p>', unsafe_allow_html=True)
+    st.markdown(
+        '<p class="section-copy">Paste short English text, choose a voice, and generate downloadable audio.</p>',
+        unsafe_allow_html=True
+    )
     
     # Initialize TTS session state
     if 'tts_input_text' not in st.session_state:
@@ -372,8 +576,10 @@ with tab2:
     input_text = st.text_area(
         "Enter text to convert to speech:",
         value=st.session_state.tts_input_text,
-        height=150
+        height=150,
+        placeholder="Type up to 200 characters..."
     )
+    st.markdown(f'<p class="hint">{len(input_text)} / 200 characters</p>', unsafe_allow_html=True)
     
     # Voice selection
     col1, col2 = st.columns(2)
